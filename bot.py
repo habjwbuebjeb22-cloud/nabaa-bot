@@ -6,13 +6,12 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
+import arabic_reshaper
+from bidi.algorithm import get_display
 from docx import Document
-from docx.enum.table import WD_ALIGN_VERTICAL, WD_TABLE_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.oxml import OxmlElement, parse_xml
-from docx.oxml.ns import nsdecls, qn
-from docx.shared import Inches, Pt, RGBColor
-from PIL import Image
+from docx.shared import Inches
+from PIL import Image, ImageDraw, ImageFont
 from telegram import Update
 from telegram.ext import ApplicationBuilder, CommandHandler, ContextTypes, MessageHandler, filters
 
@@ -22,99 +21,44 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-GOLD_BADGE_HEX = "D2A656"
-GOLD_DARK_HEX = "9C7228"
-GOLD_BORDER_HEX = "C59B47"
-GOLD_PALE_HEX = "FBF6EA"
+# أبعاد صفحة عالية الدقة (A4 بنسبة 1:1.414)
+PAGE_W = 1654
+PAGE_H = 2339
 
-GOLD_BADGE_RGB = RGBColor(0xD2, 0xA6, 0x56)
-GOLD_DARK_RGB = RGBColor(0x9C, 0x72, 0x28)
-TEXT_RGB = RGBColor(0x18, 0x1A, 0x18)
-MUTED_RGB = RGBColor(0x55, 0x55, 0x55)
-
-FONT_NAME = "Tahoma"
-
-
-def set_run_font(run, size_pt: float, bold: bool = False, color: RGBColor = TEXT_RGB):
-    run.font.name = FONT_NAME
-    rPr = run._r.get_or_add_rPr()
-    rFonts = rPr.find(qn("w:rFonts"))
-    if rFonts is None:
-        rFonts = OxmlElement("w:rFonts")
-        rPr.insert(0, rFonts)
-    for attr in ("w:ascii", "w:hAnsi", "w:cs", "w:eastAsia"):
-        rFonts.set(qn(attr), FONT_NAME)
-    run.font.size = Pt(size_pt)
-    run.bold = bold
-    run.font.color.rgb = color
+BG_COLOR = (252, 249, 242)
+GOLD_FRAME = (197, 155, 71)
+GOLD_LIGHT = (232, 206, 145)
+BADGE_FILL = (210, 166, 86)
+BADGE_DARK = (156, 114, 40)
+TEXT_COLOR = (28, 30, 29)
+MUTED_COLOR = (95, 95, 95)
 
 
-def set_rtl(p, align=WD_ALIGN_PARAGRAPH.CENTER):
-    p.alignment = align
-    pPr = p._p.get_or_add_pPr()
-    if pPr.find(qn("w:bidi")) is None:
-        pPr.append(OxmlElement("w:bidi"))
+def shape_ar(text: str) -> str:
+    """يربط الحروف العربية ويضبط اتجاهها للعرض داخل Pillow."""
+    if not text:
+        return ""
+    try:
+        reshaped = arabic_reshaper.reshape(text)
+        return get_display(reshaped)
+    except Exception:
+        return text
 
 
-def set_cell_shading(cell, hex_color: str):
-    cell._tc.get_or_add_tcPr().append(
-        parse_xml(f'<w:shd {nsdecls("w")} w:fill="{hex_color}"/>')
-    )
-
-
-def set_cell_margins(cell, top=60, bottom=60, left=90, right=90):
-    tcPr = cell._tc.get_or_add_tcPr()
-    tcMar = OxmlElement("w:tcMar")
-    for side, val in [("top", top), ("bottom", bottom), ("left", left), ("right", right)]:
-        node = OxmlElement(f"w:{side}")
-        node.set(qn("w:w"), str(val))
-        node.set(qn("w:type"), "dxa")
-        tcMar.append(node)
-    tcPr.append(tcMar)
-
-
-def set_cell_borders(cell, color: str = GOLD_BORDER_HEX, sz: str = "4", val: str = "single"):
-    cell._tc.get_or_add_tcPr().append(
-        parse_xml(
-            f"""
-            <w:tcBorders {nsdecls("w")}>
-                <w:top w:val="{val}" w:sz="{sz}" w:space="0" w:color="{color}"/>
-                <w:bottom w:val="{val}" w:sz="{sz}" w:space="0" w:color="{color}"/>
-                <w:left w:val="{val}" w:sz="{sz}" w:space="0" w:color="{color}"/>
-                <w:right w:val="{val}" w:sz="{sz}" w:space="0" w:color="{color}"/>
-            </w:tcBorders>
-            """
-        )
-    )
-
-
-def apply_page_frame(section):
-    sectPr = section._sectPr
-    existing = sectPr.find(qn("w:pgBorders"))
-    if existing is not None:
-        sectPr.remove(existing)
-    sectPr.append(
-        parse_xml(
-            f"""
-            <w:pgBorders {nsdecls("w")} w:offsetFrom="page">
-                <w:top w:val="double" w:sz="18" w:space="22" w:color="{GOLD_BORDER_HEX}"/>
-                <w:bottom w:val="double" w:sz="18" w:space="22" w:color="{GOLD_BORDER_HEX}"/>
-                <w:left w:val="triple" w:sz="12" w:space="22" w:color="{GOLD_BORDER_HEX}"/>
-                <w:right w:val="triple" w:sz="12" w:space="22" w:color="{GOLD_BORDER_HEX}"/>
-            </w:pgBorders>
-            """
-        )
-    )
-
-
-def add_page_number_fields(run):
-    for xml_str in [
-        r'<w:fldChar %s w:fldCharType="begin"/>' % nsdecls("w"),
-        r'<w:instrText %s xml:space="preserve"> PAGE </w:instrText>' % nsdecls("w"),
-        r'<w:fldChar %s w:fldCharType="separate"/>' % nsdecls("w"),
-        r'<w:fldChar %s w:fldCharType="end"/>' % nsdecls("w"),
-    ]:
-        run._r.append(parse_xml(xml_str))
+def find_arabic_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
+    candidates = [
+        "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoNaskhArabic-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSansArabic-Bold.ttf" if bold else "/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "C:/Windows/Fonts/tahoma.ttf",
+    ]
+    for path in candidates:
+        if os.path.exists(path):
+            try:
+                return ImageFont.truetype(path, size=size)
+            except Exception:
+                continue
+    return ImageFont.load_default()
 
 
 def clean_text(raw: str) -> str:
@@ -147,158 +91,216 @@ def split_badge_body_date(text: str, fallback: str) -> tuple[str, str, str]:
     return badge, "\n".join(body_lines).strip(), date_str
 
 
-def add_top_badge(doc: Document, badge_text: str):
-    tbl = doc.add_table(rows=1, cols=3)
-    tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
-    widths = [Inches(0.35), Inches(2.0), Inches(0.35)]
-    for i, w in enumerate(widths):
-        tbl.columns[i].width = w
-
-    c0, c1, c2 = tbl.cell(0, 0), tbl.cell(0, 1), tbl.cell(0, 2)
-    c0.width, c1.width, c2.width = widths
-    for c in (c0, c1, c2):
-        c.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-        set_cell_margins(c, top=35, bottom=35, left=30, right=30)
-
-    set_cell_shading(c0, GOLD_DARK_HEX)
-    set_cell_shading(c1, GOLD_BADGE_HEX)
-    set_cell_shading(c2, GOLD_DARK_HEX)
-
-    set_cell_borders(c0, GOLD_BORDER_HEX, sz="4")
-    set_cell_borders(c1, GOLD_BORDER_HEX, sz="6")
-    set_cell_borders(c2, GOLD_BORDER_HEX, sz="4")
-
-    p0 = c0.paragraphs[0]
-    set_rtl(p0, WD_ALIGN_PARAGRAPH.CENTER)
-    set_run_font(p0.add_run("◀"), 8.5, bold=True, color=GOLD_PALE_HEX)
-
-    p1 = c1.paragraphs[0]
-    set_rtl(p1, WD_ALIGN_PARAGRAPH.CENTER)
-    p1.paragraph_format.space_before = Pt(0)
-    p1.paragraph_format.space_after = Pt(0)
-    set_run_font(p1.add_run(badge_text), 12.5, bold=True, color=TEXT_RGB)
-
-    p2 = c2.paragraphs[0]
-    set_rtl(p2, WD_ALIGN_PARAGRAPH.CENTER)
-    set_run_font(p2.add_run("▶"), 8.5, bold=True, color=GOLD_PALE_HEX)
-
-    sp = doc.add_paragraph()
-    sp.paragraph_format.space_before = Pt(0)
-    sp.paragraph_format.space_after = Pt(6)
+def wrap_line(draw: ImageDraw.ImageDraw, line: str, font: ImageFont.ImageFont, max_w: int) -> list[str]:
+    words = line.split()
+    if not words:
+        return [""]
+    wrapped: list[str] = []
+    cur = words[0]
+    for w in words[1:]:
+        test = f"{cur} {w}"
+        bbox = draw.textbbox((0, 0), shape_ar(test), font=font)
+        if (bbox[2] - bbox[0]) <= max_w:
+            cur = test
+        else:
+            wrapped.append(cur)
+            cur = w
+    wrapped.append(cur)
+    return wrapped
 
 
-def get_natural_ratio(img_path: Path) -> float:
-    with Image.open(img_path) as im:
-        w, h = im.size
-    return (w / h) if (w > 0 and h > 0) else 1.5
+def draw_page_frame(draw: ImageDraw.ImageDraw):
+    draw.rectangle([48, 48, PAGE_W - 48, PAGE_H - 48], outline=GOLD_FRAME, width=8)
+    draw.rectangle([66, 66, PAGE_W - 66, PAGE_H - 66], outline=GOLD_LIGHT, width=3)
+    draw.rectangle([92, 92, PAGE_W - 92, PAGE_H - 92], outline=GOLD_FRAME, width=4)
+
+    corner = 38
+    for cx, cy in [(92, 92), (PAGE_W - 92, 92), (92, PAGE_H - 92), (PAGE_W - 92, PAGE_H - 92)]:
+        draw.ellipse([cx - corner, cy - corner, cx + corner, cy + corner], outline=GOLD_FRAME, width=3)
 
 
-def add_photos_row_exact_ratio(doc: Document, row_imgs: list[Path], max_total_w: float = 6.3):
-    """يرسم صف صور بحيث يحتفظ كل ملف بأبعاده الحقيقية (نسبة العرض للارتفاع 100%) ويشترك الصف بنفس الارتفاع."""
-    if not row_imgs:
-        return
+def draw_top_badge(draw: ImageDraw.ImageDraw, badge_text: str, y_top: int) -> int:
+    font = find_arabic_font(44, bold=True)
+    shaped = shape_ar(badge_text)
+    bbox = draw.textbbox((0, 0), shaped, font=font)
+    text_w = bbox[2] - bbox[0]
+    text_h = bbox[3] - bbox[1]
 
-    ratios = [get_natural_ratio(p) for p in row_imgs]
-    gap_w = 0.14 * (len(row_imgs) - 1)
-    avail_w = max_total_w - gap_w
+    box_w = max(320, text_w + 130)
+    box_h = max(78, text_h + 36)
+    x0 = (PAGE_W - box_w) // 2
+    x1 = x0 + box_w
+    y1 = y_top + box_h
 
-    # ارتفاع مشترك للصف يحافظ على تناسب كل صورة دون تجاوز عرض الصفحة
-    row_h = avail_w / max(sum(ratios), 0.5)
-    row_h = max(1.2, min(2.45, row_h))
+    draw.rectangle([x0 - 34, y_top + 10, x1 + 34, y1 - 10], fill=BADGE_DARK, outline=GOLD_FRAME, width=3)
+    draw.rectangle([x0, y_top, x1, y1], fill=BADGE_FILL, outline=GOLD_DARK, width=4)
 
-    tbl = doc.add_table(rows=1, cols=len(row_imgs))
-    tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
-
-    for i, (img_path, r) in enumerate(zip(row_imgs, ratios)):
-        cell = tbl.cell(0, i)
-        # حساب العرض بالضبط من الارتفاع المشترك ونسبة الصورة الأصلية
-        exact_w = round(row_h * r, 3)
-        exact_h = round(row_h, 3)
-        cell.width = Inches(exact_w + 0.06)
-        cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-        set_cell_margins(cell, top=20, bottom=20, left=20, right=20)
-        set_cell_borders(cell, GOLD_BORDER_HEX, sz="4")
-
-        p = cell.paragraphs[0]
-        set_rtl(p, WD_ALIGN_PARAGRAPH.CENTER)
-        p.paragraph_format.space_before = Pt(0)
-        p.paragraph_format.space_after = Pt(0)
-        p.add_run().add_picture(str(img_path), width=Inches(exact_w), height=Inches(exact_h))
-
-    sp = doc.add_paragraph()
-    sp.paragraph_format.space_before = Pt(0)
-    sp.paragraph_format.space_after = Pt(6)
+    tx = x0 + (box_w - text_w) // 2 - bbox[0]
+    ty = y_top + (box_h - text_h) // 2 - bbox[1]
+    draw.text((tx, ty), shaped, font=font, fill=TEXT_COLOR)
+    return y1 + 36
 
 
-def render_photos_like_canva(doc: Document, images: list[Path]):
+def render_photos_preserve_aspect(
+    canvas: Image.Image,
+    draw: ImageDraw.ImageDraw,
+    images: list[Path],
+    y_start: int,
+    y_limit: int,
+):
     valid = [p for p in images if p.exists()]
-    if not valid:
+    if not valid or y_start >= y_limit:
         return
 
-    # تقسيم مشابه للصورة: صف أول من صورتين، ثم صفوف من 3 صور (أو 2 إذا بقي 2 أو 4)
+    max_row_w = PAGE_W - 260
+    x_center = PAGE_W // 2
+    cur_y = y_start
+
+    groups: list[list[Path]] = []
     idx = 0
-    first_row = True
+    first = True
     while idx < len(valid):
         rem = len(valid) - idx
-        if first_row and rem >= 2:
+        if first and rem >= 2:
             take = 2
-            first_row = False
+            first = False
         elif rem == 4:
             take = 2
         elif rem >= 3:
             take = 3
         else:
             take = rem
-
-        add_photos_row_exact_ratio(doc, valid[idx : idx + take])
+        groups.append(valid[idx : idx + take])
         idx += take
+
+    avail_h_total = max(240, y_limit - y_start)
+    per_row_max_h = max(180, (avail_h_total - 24 * max(0, len(groups) - 1)) // max(1, len(groups)))
+
+    for grp in groups:
+        if cur_y >= y_limit - 80:
+            break
+
+        loaded: list[tuple[Image.Image, float]] = []
+        for p in grp:
+            try:
+                im = Image.open(p).convert("RGB")
+                w, h = im.size
+                ratio = (w / h) if (w > 0 and h > 0) else 1.5
+                loaded.append((im, ratio))
+            except Exception:
+                continue
+
+        if not loaded:
+            continue
+
+        gap = 22
+        total_ratio = sum(r for _, r in loaded)
+        usable_w = max_row_w - gap * (len(loaded) - 1)
+
+        row_h = int(min(per_row_max_h, usable_w / max(total_ratio, 0.5)))
+        row_h = max(140, row_h)
+
+        total_w = sum(int(row_h * r) for _, r in loaded) + gap * (len(loaded) - 1)
+        if total_w > max_row_w:
+            scale = (max_row_w - gap * (len(loaded) - 1)) / max(1, total_w - gap * (len(loaded) - 1))
+            row_h = max(120, int(row_h * scale))
+            total_w = sum(int(row_h * r) for _, r in loaded) + gap * (len(loaded) - 1)
+
+        x_cur = x_center - total_w // 2
+        for im, r in loaded:
+            img_w = max(80, int(row_h * r))
+            resized = im.resize((img_w, row_h), Image.Resampling.LANCZOS)
+            draw.rectangle([x_cur - 4, cur_y - 4, x_cur + img_w + 4, cur_y + row_h + 4], outline=GOLD_FRAME, width=3)
+            canvas.paste(resized, (x_cur, cur_y))
+            im.close()
+            x_cur += img_w + gap
+
+        cur_y += row_h + 24
+
+
+def render_single_page_image(
+    chapter: dict[str, Any],
+    page_num: int,
+    out_img_path: Path,
+):
+    canvas = Image.new("RGB", (PAGE_W, PAGE_H), BG_COLOR)
+    draw = ImageDraw.ImageDraw(canvas)
+    draw_page_frame(draw)
+
+    badge, body_text, date_str = split_badge_body_date(
+        clean_text(chapter.get("text", "")),
+        chapter.get("title", ""),
+    )
+
+    y = draw_top_badge(draw, badge, 135)
+
+    body_font = find_arabic_font(34, bold=True)
+    max_text_w = PAGE_W - 260
+    paragraphs = [b.strip() for b in body_text.split("\n\n") if b.strip()]
+
+    for blk in paragraphs:
+        for raw_ln in [s.strip() for s in blk.splitlines() if s.strip()]:
+            for w_line in wrap_line(draw, raw_ln, body_font, max_text_w):
+                shaped = shape_ar(w_line)
+                bbox = draw.textbbox((0, 0), shaped, font=body_font)
+                lw = bbox[2] - bbox[0]
+                lh = bbox[3] - bbox[1]
+                lx = (PAGE_W - lw) // 2 - bbox[0]
+                draw.text((lx, y), shaped, font=body_font, fill=TEXT_COLOR)
+                y += lh + 14
+        y += 8
+
+    if date_str:
+        date_font = find_arabic_font(28, bold=True)
+        shaped_date = shape_ar(date_str)
+        bbox = draw.textbbox((0, 0), shaped_date, font=date_font)
+        dw = bbox[2] - bbox[0]
+        dh = bbox[3] - bbox[1]
+        dx = (PAGE_W - dw) // 2 - bbox[0]
+        draw.text((dx, y + 6), shaped_date, font=date_font, fill=MUTED_COLOR)
+        y += dh + 26
+
+    num_font = find_arabic_font(40, bold=True)
+    num_str = shape_ar(str(page_num))
+    nbbox = draw.textbbox((0, 0), num_str, font=num_font)
+    nw = nbbox[2] - nbbox[0]
+    footer_y = PAGE_H - 165
+    nx = (PAGE_W - nw) // 2 - nbbox[0]
+    draw.text((nx, footer_y), num_str, font=num_font, fill=BADGE_FILL)
+
+    render_photos_preserve_aspect(
+        canvas=canvas,
+        draw=draw,
+        images=chapter.get("images", []),
+        y_start=y + 16,
+        y_limit=footer_y - 24,
+    )
+
+    canvas.save(str(out_img_path), format="PNG", quality=95)
 
 
 def build_book_docx(book_title: str, chapters: list[dict[str, Any]], output_path: Path):
     doc = Document()
     section = doc.sections[0]
-    section.top_margin = Inches(0.7)
-    section.bottom_margin = Inches(0.8)
-    section.left_margin = Inches(0.85)
-    section.right_margin = Inches(0.85)
+    section.top_margin = Inches(0.45)
+    section.bottom_margin = Inches(0.45)
+    section.left_margin = Inches(0.55)
+    section.right_margin = Inches(0.55)
 
-    apply_page_frame(section)
+    with tempfile.TemporaryDirectory() as page_tmp:
+        page_dir = Path(page_tmp)
+        for idx, ch in enumerate(chapters, start=1):
+            page_png = page_dir / f"page_{idx}.png"
+            render_single_page_image(ch, idx, page_png)
 
-    footer = section.footer
-    fp = footer.paragraphs[0]
-    set_rtl(fp, WD_ALIGN_PARAGRAPH.CENTER)
-    add_page_number_fields(fp.add_run())
-    for r in fp.runs:
-        set_run_font(r, 12, bold=True, color=GOLD_BADGE_RGB)
+            p = doc.add_paragraph()
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p.paragraph_format.space_before = Inches(0)
+            p.paragraph_format.space_after = Inches(0)
+            p.add_run().add_picture(str(page_png), width=Inches(7.1))
 
-    for idx, ch in enumerate(chapters, start=1):
-        raw_title = ch.get("title") or f"موضوع {idx}"
-        cleaned = clean_text(ch.get("text", ""))
-        images: list[Path] = ch.get("images", [])
-
-        badge, body_text, date_str = split_badge_body_date(cleaned, raw_title)
-        add_top_badge(doc, badge)
-
-        for blk in [b.strip() for b in body_text.split("\n\n") if b.strip()]:
-            for ln in [s.strip() for s in blk.splitlines() if s.strip()]:
-                p = doc.add_paragraph()
-                set_rtl(p, WD_ALIGN_PARAGRAPH.CENTER)
-                p.paragraph_format.space_before = Pt(1)
-                p.paragraph_format.space_after = Pt(4)
-                p.paragraph_format.line_spacing = 1.18
-                set_run_font(p.add_run(ln), 11.5, bold=True, color=TEXT_RGB)
-
-        if date_str:
-            dp = doc.add_paragraph()
-            set_rtl(dp, WD_ALIGN_PARAGRAPH.CENTER)
-            dp.paragraph_format.space_before = Pt(3)
-            dp.paragraph_format.space_after = Pt(8)
-            set_run_font(dp.add_run(date_str), 9.5, bold=True, color=MUTED_RGB)
-
-        render_photos_like_canva(doc, images)
-
-        if idx < len(chapters):
-            doc.add_page_break()
+            if idx < len(chapters):
+                doc.add_page_break()
 
     doc.save(str(output_path))
 
@@ -341,7 +343,7 @@ def parse_telegram_json_export(raw_bytes: bytes, base_dir: Path) -> tuple[str, l
 
 async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await update.message.reply_text(
-        "حوّل منشورات وصوراً من القناة ثم اكتب /build لإخراج ملف DOCX، أو أرسل ملف JSON لتصدير القناة."
+        "حوّل منشورات وصوراً من القناة ثم اكتب /build لإخراج ملف DOCX بتصميم مصوّر متكامل، أو أرسل ملف JSON لتصدير القناة."
     )
 
 
@@ -357,7 +359,7 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await tg_file.download_to_drive(custom_path=str(local_file))
 
         if local_file.suffix.lower() == ".json":
-            await update.message.reply_text("جاري إخراج الملف...")
+            await update.message.reply_text("جاري تصميم صفحات الأرشيف وإخراج ملف DOCX...")
             book_title, chapters = parse_telegram_json_export(local_file.read_bytes(), tmp_path)
             if not chapters:
                 await update.message.reply_text("لم أجد محتوى صالحاً داخل ملف JSON.")
@@ -399,7 +401,7 @@ async def build_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("حوّل منشورات أو صوراً أولاً ثم اكتب /build.")
         return
 
-    await update.message.reply_text("جاري إنشاء الملف...")
+    await update.message.reply_text("جاري تصميم الصفحات وإخراج الملف...")
     with tempfile.TemporaryDirectory() as tmpdir:
         out_docx = Path(tmpdir) / "nabaa_archive.docx"
         build_book_docx("النبأ", items, out_docx)
