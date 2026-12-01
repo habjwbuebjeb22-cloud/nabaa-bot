@@ -365,7 +365,8 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 return
             out_docx = tmp_path / "archive.docx"
             build_book_docx(book_title, chapters, out_docx)
-            await update.message.reply_document(document=out_docx.open("rb"), filename=f"{book_title}.docx")
+            with out_docx.open("rb") as f:
+                await update.message.reply_document(document=f, filename=f"{book_title}.docx")
         else:
             await update.message.reply_text("أرسل ملف JSON الخاص بتصدير القناة أو حوّل منشورات مباشرة.")
 
@@ -401,12 +402,16 @@ async def build_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     await update.message.reply_text("جاري تصميم الصفحات وإخراج الملف...")
-    with tempfile.TemporaryDirectory() as tmpdir:
-        out_docx = Path(tmpdir) / "nabaa_archive.docx"
-        build_book_docx("النبأ", items, out_docx)
-        await update.message.reply_document(document=out_docx.open("rb"), filename="النبأ.docx")
-
-    context.user_data["items"] = []
+    try:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_docx = Path(tmpdir) / "nabaa_archive.docx"
+            build_book_docx("النبأ", items, out_docx)
+            with out_docx.open("rb") as f:
+                await update.message.reply_document(document=f, filename="النبأ.docx")
+        context.user_data["items"] = []
+    except Exception as e:
+        logger.exception("Error while building docx")
+        await update.message.reply_text(f"صار خطأ أثناء إخراج الملف:\n{type(e).__name__}: {e}")
 
 
 def main():
