@@ -22,29 +22,20 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# ألوان مستوحاة من التصميم الذهبي والزمردي الفخم
-GOLD_BADGE_HEX = "CFA355"
+GOLD_BADGE_HEX = "D2A656"
 GOLD_DARK_HEX = "9C7228"
-GOLD_LINE_HEX = "C59B47"
+GOLD_BORDER_HEX = "C59B47"
 GOLD_PALE_HEX = "FBF6EA"
-EMERALD_ACCENT_HEX = "0E5A3A"
 
-GOLD_BADGE_RGB = RGBColor(0xCF, 0xA3, 0x55)
-GOLD_DARK_RGB = RGBColor(0x8E, 0x64, 0x1B)
-EMERALD_RGB = RGBColor(0x0E, 0x5A, 0x3A)
+GOLD_BADGE_RGB = RGBColor(0xD2, 0xA6, 0x56)
+GOLD_DARK_RGB = RGBColor(0x9C, 0x72, 0x28)
 TEXT_RGB = RGBColor(0x18, 0x1A, 0x18)
 MUTED_RGB = RGBColor(0x55, 0x55, 0x55)
 
 FONT_NAME = "Tahoma"
 
 
-def set_run_font(
-    run,
-    size_pt: float,
-    bold: bool = False,
-    italic: bool = False,
-    color: RGBColor = TEXT_RGB,
-):
+def set_run_font(run, size_pt: float, bold: bool = False, color: RGBColor = TEXT_RGB):
     run.font.name = FONT_NAME
     rPr = run._r.get_or_add_rPr()
     rFonts = rPr.find(qn("w:rFonts"))
@@ -55,11 +46,10 @@ def set_run_font(
         rFonts.set(qn(attr), FONT_NAME)
     run.font.size = Pt(size_pt)
     run.bold = bold
-    run.italic = italic
     run.font.color.rgb = color
 
 
-def set_rtl_paragraph(p, align=WD_ALIGN_PARAGRAPH.CENTER):
+def set_rtl(p, align=WD_ALIGN_PARAGRAPH.CENTER):
     p.alignment = align
     pPr = p._p.get_or_add_pPr()
     if pPr.find(qn("w:bidi")) is None:
@@ -67,11 +57,12 @@ def set_rtl_paragraph(p, align=WD_ALIGN_PARAGRAPH.CENTER):
 
 
 def set_cell_shading(cell, hex_color: str):
-    shading = parse_xml(f'<w:shd {nsdecls("w")} w:fill="{hex_color}"/>')
-    cell._tc.get_or_add_tcPr().append(shading)
+    cell._tc.get_or_add_tcPr().append(
+        parse_xml(f'<w:shd {nsdecls("w")} w:fill="{hex_color}"/>')
+    )
 
 
-def set_cell_margins(cell, top=80, bottom=80, left=120, right=120):
+def set_cell_margins(cell, top=60, bottom=60, left=90, right=90):
     tcPr = cell._tc.get_or_add_tcPr()
     tcMar = OxmlElement("w:tcMar")
     for side, val in [("top", top), ("bottom", bottom), ("left", left), ("right", right)]:
@@ -82,47 +73,38 @@ def set_cell_margins(cell, top=80, bottom=80, left=120, right=120):
     tcPr.append(tcMar)
 
 
-def set_cell_borders(
-    cell,
-    top_color: str = GOLD_LINE_HEX,
-    bottom_color: str = GOLD_LINE_HEX,
-    left_color: str = GOLD_LINE_HEX,
-    right_color: str = GOLD_LINE_HEX,
-    sz: str = "6",
-    val: str = "single",
-):
-    tcPr = cell._tc.get_or_add_tcPr()
-    borders = parse_xml(
-        f"""
-        <w:tcBorders {nsdecls("w")}>
-            <w:top w:val="{val}" w:sz="{sz}" w:space="0" w:color="{top_color}"/>
-            <w:bottom w:val="{val}" w:sz="{sz}" w:space="0" w:color="{bottom_color}"/>
-            <w:left w:val="{val}" w:sz="{sz}" w:space="0" w:color="{left_color}"/>
-            <w:right w:val="{val}" w:sz="{sz}" w:space="0" w:color="{right_color}"/>
-        </w:tcBorders>
-        """
+def set_cell_borders(cell, color: str = GOLD_BORDER_HEX, sz: str = "4", val: str = "single"):
+    cell._tc.get_or_add_tcPr().append(
+        parse_xml(
+            f"""
+            <w:tcBorders {nsdecls("w")}>
+                <w:top w:val="{val}" w:sz="{sz}" w:space="0" w:color="{color}"/>
+                <w:bottom w:val="{val}" w:sz="{sz}" w:space="0" w:color="{color}"/>
+                <w:left w:val="{val}" w:sz="{sz}" w:space="0" w:color="{color}"/>
+                <w:right w:val="{val}" w:sz="{sz}" w:space="0" w:color="{color}"/>
+            </w:tcBorders>
+            """
+        )
     )
-    tcPr.append(borders)
 
 
-def apply_ornamental_page_border(section):
-    """إطار مزدوج ذهبي وزخرفي حول الصفحة يشبه تصميم البوستر/الكتاب الفخم."""
+def apply_page_frame(section):
     sectPr = section._sectPr
     existing = sectPr.find(qn("w:pgBorders"))
     if existing is not None:
         sectPr.remove(existing)
-
-    pgBorders = parse_xml(
-        f"""
-        <w:pgBorders {nsdecls("w")} w:offsetFrom="page">
-            <w:top w:val="double" w:sz="18" w:space="24" w:color="{GOLD_LINE_HEX}"/>
-            <w:bottom w:val="double" w:sz="18" w:space="24" w:color="{GOLD_LINE_HEX}"/>
-            <w:left w:val="triple" w:sz="12" w:space="24" w:color="{GOLD_LINE_HEX}"/>
-            <w:right w:val="triple" w:sz="12" w:space="24" w:color="{GOLD_LINE_HEX}"/>
-        </w:pgBorders>
-        """
+    sectPr.append(
+        parse_xml(
+            f"""
+            <w:pgBorders {nsdecls("w")} w:offsetFrom="page">
+                <w:top w:val="double" w:sz="18" w:space="22" w:color="{GOLD_BORDER_HEX}"/>
+                <w:bottom w:val="double" w:sz="18" w:space="22" w:color="{GOLD_BORDER_HEX}"/>
+                <w:left w:val="triple" w:sz="12" w:space="22" w:color="{GOLD_BORDER_HEX}"/>
+                <w:right w:val="triple" w:sz="12" w:space="22" w:color="{GOLD_BORDER_HEX}"/>
+            </w:pgBorders>
+            """
+        )
     )
-    sectPr.append(pgBorders)
 
 
 def add_page_number_fields(run):
@@ -145,203 +127,175 @@ def clean_text(raw: str) -> str:
     return text.strip()
 
 
-def extract_badge_and_date(text: str, fallback_title: str) -> tuple[str, str, str]:
-    """يستخرج شارة العنوان (مثل: محفل، إعلان، خبر) والتاريخ إن وجد، والباقي للمتن."""
+def split_badge_body_date(text: str, fallback: str) -> tuple[str, str, str]:
     lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    badge = "مقال"
-    date_line = ""
+    badge = fallback[:18] if fallback else "مقال"
+    date_str = ""
     body_lines = list(lines)
 
-    if lines:
-        first = lines[0]
-        if len(first) <= 24:
-            badge = first
-            body_lines = lines[1:]
-        else:
-            badge = fallback_title[:18] if fallback_title else "مقال"
+    if lines and len(lines[0]) <= 22:
+        badge = lines[0]
+        body_lines = lines[1:]
 
-    # البحث عن سطر تاريخ في نهاية النص
     for i in range(len(body_lines) - 1, -1, -1):
         cand = body_lines[i]
         if re.search(r"\b20\d{2}[/-]\d{1,2}[/-]\d{1,2}\b|\b\d{1,2}[/-]\d{1,2}[/-]20\d{2}\b", cand) and len(cand) <= 45:
-            date_line = cand
+            date_str = cand
             body_lines.pop(i)
             break
 
-    return badge, "\n".join(body_lines).strip(), date_line
+    return badge, "\n".join(body_lines).strip(), date_str
 
 
-def add_ribbon_badge(doc: Document, badge_text: str):
-    """شارة ذهبية علوية مشابهة لشريط 'محفل' في التصميم."""
+def add_top_badge(doc: Document, badge_text: str):
     tbl = doc.add_table(rows=1, cols=3)
     tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
-
-    widths = [Inches(0.45), Inches(2.2), Inches(0.45)]
+    widths = [Inches(0.35), Inches(2.0), Inches(0.35)]
     for i, w in enumerate(widths):
         tbl.columns[i].width = w
 
-    left_cell = tbl.cell(0, 0)
-    mid_cell = tbl.cell(0, 1)
-    right_cell = tbl.cell(0, 2)
-
-    left_cell.width = widths[0]
-    mid_cell.width = widths[1]
-    right_cell.width = widths[2]
-
-    for c in (left_cell, mid_cell, right_cell):
+    c0, c1, c2 = tbl.cell(0, 0), tbl.cell(0, 1), tbl.cell(0, 2)
+    c0.width, c1.width, c2.width = widths
+    for c in (c0, c1, c2):
         c.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-        set_cell_margins(c, top=40, bottom=40, left=40, right=40)
+        set_cell_margins(c, top=35, bottom=35, left=30, right=30)
 
-    set_cell_shading(left_cell, GOLD_DARK_HEX)
-    set_cell_shading(mid_cell, GOLD_BADGE_HEX)
-    set_cell_shading(right_cell, GOLD_DARK_HEX)
+    set_cell_shading(c0, GOLD_DARK_HEX)
+    set_cell_shading(c1, GOLD_BADGE_HEX)
+    set_cell_shading(c2, GOLD_DARK_HEX)
 
-    set_cell_borders(left_cell, GOLD_LINE_HEX, GOLD_LINE_HEX, GOLD_LINE_HEX, GOLD_DARK_HEX, sz="6")
-    set_cell_borders(mid_cell, GOLD_LINE_HEX, GOLD_LINE_HEX, GOLD_DARK_HEX, GOLD_DARK_HEX, sz="8")
-    set_cell_borders(right_cell, GOLD_LINE_HEX, GOLD_LINE_HEX, GOLD_DARK_HEX, GOLD_LINE_HEX, sz="6")
+    set_cell_borders(c0, GOLD_BORDER_HEX, sz="4")
+    set_cell_borders(c1, GOLD_BORDER_HEX, sz="6")
+    set_cell_borders(c2, GOLD_BORDER_HEX, sz="4")
 
-    pl = left_cell.paragraphs[0]
-    set_rtl_paragraph(pl, WD_ALIGN_PARAGRAPH.CENTER)
-    set_run_font(pl.add_run("◀"), 9, bold=True, color=GOLD_PALE_HEX)
+    p0 = c0.paragraphs[0]
+    set_rtl(p0, WD_ALIGN_PARAGRAPH.CENTER)
+    set_run_font(p0.add_run("◀"), 8.5, bold=True, color=GOLD_PALE_HEX)
 
-    pm = mid_cell.paragraphs[0]
-    set_rtl_paragraph(pm, WD_ALIGN_PARAGRAPH.CENTER)
-    pm.paragraph_format.space_before = Pt(0)
-    pm.paragraph_format.space_after = Pt(0)
-    set_run_font(pm.add_run(badge_text), 13, bold=True, color=TEXT_RGB)
+    p1 = c1.paragraphs[0]
+    set_rtl(p1, WD_ALIGN_PARAGRAPH.CENTER)
+    p1.paragraph_format.space_before = Pt(0)
+    p1.paragraph_format.space_after = Pt(0)
+    set_run_font(p1.add_run(badge_text), 12.5, bold=True, color=TEXT_RGB)
 
-    pr = right_cell.paragraphs[0]
-    set_rtl_paragraph(pr, WD_ALIGN_PARAGRAPH.CENTER)
-    set_run_font(pr.add_run("▶"), 9, bold=True, color=GOLD_PALE_HEX)
+    p2 = c2.paragraphs[0]
+    set_rtl(p2, WD_ALIGN_PARAGRAPH.CENTER)
+    set_run_font(p2.add_run("▶"), 8.5, bold=True, color=GOLD_PALE_HEX)
 
     sp = doc.add_paragraph()
     sp.paragraph_format.space_before = Pt(0)
     sp.paragraph_format.space_after = Pt(6)
 
 
-def get_image_ratio(img_path: Path) -> float:
+def get_natural_ratio(img_path: Path) -> float:
     with Image.open(img_path) as im:
         w, h = im.size
-    if w <= 0 or h <= 0:
-        return 1.5
-    return w / h
+    return (w / h) if (w > 0 and h > 0) else 1.5
 
 
-def render_collage_rows(doc: Document, images: list[Path], max_row_width_in: float = 6.3):
-    """
-    يرتب الصور في صفوف متوازنة بحسب أبعادها الحقيقية (أفقية، طولية، مربعة)
-    بحيث تشترك صور الصف الواحد في نفس الارتفاع وتبقى أبعادها متناسبة دون تشويه.
-    """
+def add_photos_row_exact_ratio(doc: Document, row_imgs: list[Path], max_total_w: float = 6.3):
+    """يرسم صف صور بحيث يحتفظ كل ملف بأبعاده الحقيقية (نسبة العرض للارتفاع 100%) ويشترك الصف بنفس الارتفاع."""
+    if not row_imgs:
+        return
+
+    ratios = [get_natural_ratio(p) for p in row_imgs]
+    gap_w = 0.14 * (len(row_imgs) - 1)
+    avail_w = max_total_w - gap_w
+
+    # ارتفاع مشترك للصف يحافظ على تناسب كل صورة دون تجاوز عرض الصفحة
+    row_h = avail_w / max(sum(ratios), 0.5)
+    row_h = max(1.2, min(2.45, row_h))
+
+    tbl = doc.add_table(rows=1, cols=len(row_imgs))
+    tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+
+    for i, (img_path, r) in enumerate(zip(row_imgs, ratios)):
+        cell = tbl.cell(0, i)
+        # حساب العرض بالضبط من الارتفاع المشترك ونسبة الصورة الأصلية
+        exact_w = round(row_h * r, 3)
+        exact_h = round(row_h, 3)
+        cell.width = Inches(exact_w + 0.06)
+        cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+        set_cell_margins(cell, top=20, bottom=20, left=20, right=20)
+        set_cell_borders(cell, GOLD_BORDER_HEX, sz="4")
+
+        p = cell.paragraphs[0]
+        set_rtl(p, WD_ALIGN_PARAGRAPH.CENTER)
+        p.paragraph_format.space_before = Pt(0)
+        p.paragraph_format.space_after = Pt(0)
+        p.add_run().add_picture(str(img_path), width=Inches(exact_w), height=Inches(exact_h))
+
+    sp = doc.add_paragraph()
+    sp.paragraph_format.space_before = Pt(0)
+    sp.paragraph_format.space_after = Pt(6)
+
+
+def render_photos_like_canva(doc: Document, images: list[Path]):
     valid = [p for p in images if p.exists()]
     if not valid:
         return
 
-    # تقسيم الصور إلى مجموعات صفية متوازنة (2 صور في الصف الأول أو 3 صور حسب العدد)
-    groups: list[list[Path]] = []
-    i = 0
-    while i < len(valid):
-        rem = len(valid) - i
-        if rem == 1:
-            groups.append(valid[i : i + 1])
-            i += 1
-        elif rem == 2:
-            groups.append(valid[i : i + 2])
-            i += 2
+    # تقسيم مشابه للصورة: صف أول من صورتين، ثم صفوف من 3 صور (أو 2 إذا بقي 2 أو 4)
+    idx = 0
+    first_row = True
+    while idx < len(valid):
+        rem = len(valid) - idx
+        if first_row and rem >= 2:
+            take = 2
+            first_row = False
         elif rem == 4:
-            groups.append(valid[i : i + 2])
-            groups.append(valid[i + 2 : i + 4])
-            i += 4
+            take = 2
+        elif rem >= 3:
+            take = 3
         else:
-            # 3 صور في الصف (أو أكثر فنأخذ 3 في الصف)
-            groups.append(valid[i : i + 3])
-            i += 3
+            take = rem
 
-    for grp in groups:
-        ratios = [get_image_ratio(p) for p in grp]
-        sum_ratios = sum(ratios)
-        gap_in = 0.14 * (len(grp) - 1)
-        avail_w = max_row_width_in - gap_in
-
-        # نحسب ارتفاع الصف المشترك بحيث يتناسب عرض جميع الصور مع عرض الصفحة
-        row_h = avail_w / max(sum_ratios, 0.5)
-        row_h = max(1.35, min(2.65, row_h))
-
-        tbl = doc.add_table(rows=1, cols=len(grp))
-        tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
-
-        for col_i, (img_path, r) in enumerate(zip(grp, ratios)):
-            cell = tbl.cell(0, col_i)
-            img_w = max(0.8, min(max_row_width_in, row_h * r))
-            cell.width = Inches(img_w + 0.08)
-            cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-            set_cell_margins(cell, top=30, bottom=30, left=30, right=30)
-            set_cell_borders(
-                cell,
-                GOLD_LINE_HEX,
-                GOLD_LINE_HEX,
-                GOLD_LINE_HEX,
-                GOLD_LINE_HEX,
-                sz="6",
-            )
-            p = cell.paragraphs[0]
-            set_rtl_paragraph(p, WD_ALIGN_PARAGRAPH.CENTER)
-            p.paragraph_format.space_before = Pt(0)
-            p.paragraph_format.space_after = Pt(0)
-            p.add_run().add_picture(str(img_path), width=Inches(round(img_w, 2)), height=Inches(round(row_h, 2)))
-
-        sp = doc.add_paragraph()
-        sp.paragraph_format.space_before = Pt(0)
-        sp.paragraph_format.space_after = Pt(6)
+        add_photos_row_exact_ratio(doc, valid[idx : idx + take])
+        idx += take
 
 
 def build_book_docx(book_title: str, chapters: list[dict[str, Any]], output_path: Path):
     doc = Document()
     section = doc.sections[0]
-    section.top_margin = Inches(0.75)
-    section.bottom_margin = Inches(0.85)
+    section.top_margin = Inches(0.7)
+    section.bottom_margin = Inches(0.8)
     section.left_margin = Inches(0.85)
     section.right_margin = Inches(0.85)
 
-    apply_ornamental_page_border(section)
+    apply_page_frame(section)
 
-    # تذييل الصفحة مع رقم الصفحة الذهبي في المنتصف مثل التصميم
     footer = section.footer
     fp = footer.paragraphs[0]
-    set_rtl_paragraph(fp, WD_ALIGN_PARAGRAPH.CENTER)
-    set_run_font(fp.add_run("✦  "), 11, bold=True, color=GOLD_DARK_RGB)
+    set_rtl(fp, WD_ALIGN_PARAGRAPH.CENTER)
     add_page_number_fields(fp.add_run())
     for r in fp.runs:
         set_run_font(r, 12, bold=True, color=GOLD_BADGE_RGB)
-    set_run_font(fp.add_run("  ✦"), 11, bold=True, color=GOLD_DARK_RGB)
 
     for idx, ch in enumerate(chapters, start=1):
         raw_title = ch.get("title") or f"موضوع {idx}"
-        cleaned_body = clean_text(ch.get("text", ""))
+        cleaned = clean_text(ch.get("text", ""))
         images: list[Path] = ch.get("images", [])
 
-        badge, body_text, date_line = extract_badge_and_date(cleaned_body, raw_title)
+        badge, body_text, date_str = split_badge_body_date(cleaned, raw_title)
+        add_top_badge(doc, badge)
 
-        add_ribbon_badge(doc, badge)
-
-        # عرض النصوص بتنسيق مركزي متوازن وواضح
-        paragraphs = [blk.strip() for blk in body_text.split("\n\n") if blk.strip()]
-        for blk in paragraphs:
+        for blk in [b.strip() for b in body_text.split("\n\n") if b.strip()]:
             for ln in [s.strip() for s in blk.splitlines() if s.strip()]:
                 p = doc.add_paragraph()
-                set_rtl_paragraph(p, WD_ALIGN_PARAGRAPH.CENTER)
+                set_rtl(p, WD_ALIGN_PARAGRAPH.CENTER)
                 p.paragraph_format.space_before = Pt(1)
                 p.paragraph_format.space_after = Pt(4)
                 p.paragraph_format.line_spacing = 1.18
                 set_run_font(p.add_run(ln), 11.5, bold=True, color=TEXT_RGB)
 
-        if date_line:
+        if date_str:
             dp = doc.add_paragraph()
-            set_rtl_paragraph(dp, WD_ALIGN_PARAGRAPH.CENTER)
-            dp.paragraph_format.space_before = Pt(4)
+            set_rtl(dp, WD_ALIGN_PARAGRAPH.CENTER)
+            dp.paragraph_format.space_before = Pt(3)
             dp.paragraph_format.space_after = Pt(8)
-            set_run_font(dp.add_run(date_line), 9.5, bold=True, color=MUTED_RGB)
+            set_run_font(dp.add_run(date_str), 9.5, bold=True, color=MUTED_RGB)
 
-        render_collage_rows(doc, images)
+        render_photos_like_canva(doc, images)
 
         if idx < len(chapters):
             doc.add_page_break()
@@ -360,13 +314,10 @@ def parse_telegram_json_export(raw_bytes: bytes, base_dir: Path) -> tuple[str, l
             continue
         raw_text = m.get("text", "")
         if isinstance(raw_text, list):
-            parts = []
-            for item in raw_text:
-                if isinstance(item, str):
-                    parts.append(item)
-                elif isinstance(item, dict) and "text" in item:
-                    parts.append(str(item["text"]))
-            full_text = "".join(parts)
+            full_text = "".join(
+                item if isinstance(item, str) else str(item.get("text", ""))
+                for item in raw_text
+            )
         else:
             full_text = str(raw_text)
 
@@ -389,12 +340,9 @@ def parse_telegram_json_export(raw_bytes: bytes, base_dir: Path) -> tuple[str, l
 
 
 async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    msg = (
-        "أهلاً بك في منسّق الكتب والملفات المزخرفة.\n\n"
-        "• حوّل منشورات وصوراً من القناة ثم اكتب /build لإخراج ملف DOCX بتصميم ذهبي وزخرفي.\n"
-        "• أو أرسل ملف تصدير القناة بصيغة JSON لأرشفة المنشورات القديمة دفعة واحدة."
+    await update.message.reply_text(
+        "حوّل منشورات وصوراً من القناة ثم اكتب /build لإخراج ملف DOCX، أو أرسل ملف JSON لتصدير القناة."
     )
-    await update.message.reply_text(msg)
 
 
 async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -409,16 +357,16 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await tg_file.download_to_drive(custom_path=str(local_file))
 
         if local_file.suffix.lower() == ".json":
-            await update.message.reply_text("جاري تحليل ملف التصدير وإخراج الكتاب بالتصميم الذهبي...")
+            await update.message.reply_text("جاري إخراج الملف...")
             book_title, chapters = parse_telegram_json_export(local_file.read_bytes(), tmp_path)
             if not chapters:
-                await update.message.reply_text("لم أجد منشورات أو صوراً صالحة داخل ملف JSON.")
+                await update.message.reply_text("لم أجد محتوى صالحاً داخل ملف JSON.")
                 return
-            out_docx = tmp_path / "archive_book.docx"
+            out_docx = tmp_path / "archive.docx"
             build_book_docx(book_title, chapters, out_docx)
             await update.message.reply_document(document=out_docx.open("rb"), filename=f"{book_title}.docx")
         else:
-            await update.message.reply_text("يرجى إرسال ملف JSON الخاص بتصدير القناة، أو إرسال منشورات وصور مباشرة.")
+            await update.message.reply_text("أرسل ملف JSON الخاص بتصدير القناة أو حوّل منشورات مباشرة.")
 
 
 async def handle_content(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -427,8 +375,7 @@ async def handle_content(update: Update, context: ContextTypes.DEFAULT_TYPE):
         return
 
     items: list[dict[str, Any]] = context.user_data.setdefault("items", [])
-    text_content = message.caption or message.text or ""
-    cleaned = clean_text(text_content)
+    cleaned = clean_text(message.caption or message.text or "")
 
     saved_images: list[Path] = []
     if message.photo:
@@ -441,22 +388,22 @@ async def handle_content(update: Update, context: ContextTypes.DEFAULT_TYPE):
         saved_images.append(img_path)
 
     if cleaned or saved_images:
-        title = (cleaned.splitlines()[0][:50] if cleaned else f"عنصر #{len(items) + 1}")
+        title = cleaned.splitlines()[0][:50] if cleaned else f"عنصر #{len(items) + 1}"
         items.append({"title": title, "text": cleaned, "images": saved_images})
-        await message.reply_text(f"تمت إضافة المادة ({len(items)}). أرسل المزيد أو اكتب /build لإخراج الملف.")
+        await message.reply_text(f"تمت الإضافة ({len(items)}). اكتب /build لإخراج الملف.")
 
 
 async def build_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     items: list[dict[str, Any]] = context.user_data.get("items", [])
     if not items:
-        await update.message.reply_text("لا توجد مواد مجمّعة بعد. حوّل منشورات أو صوراً أولاً ثم اكتب /build.")
+        await update.message.reply_text("حوّل منشورات أو صوراً أولاً ثم اكتب /build.")
         return
 
-    await update.message.reply_text("جاري بناء الملف بالتصميم الذهبي الفخم...")
+    await update.message.reply_text("جاري إنشاء الملف...")
     with tempfile.TemporaryDirectory() as tmpdir:
-        out_docx = Path(tmpdir) / "nabaa_book.docx"
-        build_book_docx("النبأ — كتاب مؤرشف", items, out_docx)
-        await update.message.reply_document(document=out_docx.open("rb"), filename="النبأ_كتاب_مؤرشف.docx")
+        out_docx = Path(tmpdir) / "nabaa_archive.docx"
+        build_book_docx("النبأ", items, out_docx)
+        await update.message.reply_document(document=out_docx.open("rb"), filename="النبأ.docx")
 
     context.user_data["items"] = []
 
@@ -464,7 +411,7 @@ async def build_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
 def main():
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
     if not token:
-        raise RuntimeError("TELEGRAM_BOT_TOKEN غير مضبوط في متغيرات البيئة.")
+        raise RuntimeError("TELEGRAM_BOT_TOKEN غير مضبوط.")
 
     app = ApplicationBuilder().token(token).build()
     app.add_handler(CommandHandler("start", start_cmd))
