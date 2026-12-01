@@ -22,20 +22,18 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
-# ألوان الهوية الزمردية والذهبية
-EMERALD_HEX = "0B4F35"
-DARK_EMERALD_HEX = "073322"
-MINT_TINT_HEX = "F2F8F5"
-GOLD_HEX = "C89D28"
-GOLD_SOFT_HEX = "FDF8E8"
-BORDER_LIGHT_HEX = "D6E2DC"
+# ألوان مستوحاة من التصميم الذهبي والزمردي الفخم
+GOLD_BADGE_HEX = "CFA355"
+GOLD_DARK_HEX = "9C7228"
+GOLD_LINE_HEX = "C59B47"
+GOLD_PALE_HEX = "FBF6EA"
+EMERALD_ACCENT_HEX = "0E5A3A"
 
-EMERALD_RGB = RGBColor(0x0B, 0x4F, 0x35)
-DARK_EMERALD_RGB = RGBColor(0x07, 0x33, 0x22)
-GOLD_RGB = RGBColor(0xB8, 0x8A, 0x18)
-TEXT_RGB = RGBColor(0x1C, 0x22, 0x1F)
-MUTED_RGB = RGBColor(0x5E, 0x69, 0x63)
-WHITE_RGB = RGBColor(0xFF, 0xFF, 0xFF)
+GOLD_BADGE_RGB = RGBColor(0xCF, 0xA3, 0x55)
+GOLD_DARK_RGB = RGBColor(0x8E, 0x64, 0x1B)
+EMERALD_RGB = RGBColor(0x0E, 0x5A, 0x3A)
+TEXT_RGB = RGBColor(0x18, 0x1A, 0x18)
+MUTED_RGB = RGBColor(0x55, 0x55, 0x55)
 
 FONT_NAME = "Tahoma"
 
@@ -61,11 +59,11 @@ def set_run_font(
     run.font.color.rgb = color
 
 
-def set_rtl_paragraph(p, align=WD_ALIGN_PARAGRAPH.RIGHT):
+def set_rtl_paragraph(p, align=WD_ALIGN_PARAGRAPH.CENTER):
     p.alignment = align
     pPr = p._p.get_or_add_pPr()
-    bidi = OxmlElement("w:bidi")
-    pPr.append(bidi)
+    if pPr.find(qn("w:bidi")) is None:
+        pPr.append(OxmlElement("w:bidi"))
 
 
 def set_cell_shading(cell, hex_color: str):
@@ -73,7 +71,7 @@ def set_cell_shading(cell, hex_color: str):
     cell._tc.get_or_add_tcPr().append(shading)
 
 
-def set_cell_margins(cell, top=110, bottom=110, left=160, right=160):
+def set_cell_margins(cell, top=80, bottom=80, left=120, right=120):
     tcPr = cell._tc.get_or_add_tcPr()
     tcMar = OxmlElement("w:tcMar")
     for side, val in [("top", top), ("bottom", bottom), ("left", left), ("right", right)]:
@@ -84,32 +82,47 @@ def set_cell_margins(cell, top=110, bottom=110, left=160, right=160):
     tcPr.append(tcMar)
 
 
-def set_table_borders(table, outer_color: str = GOLD_HEX, outer_sz: str = "8", inner_color: str = BORDER_LIGHT_HEX):
-    tblPr = table._tbl.tblPr
+def set_cell_borders(
+    cell,
+    top_color: str = GOLD_LINE_HEX,
+    bottom_color: str = GOLD_LINE_HEX,
+    left_color: str = GOLD_LINE_HEX,
+    right_color: str = GOLD_LINE_HEX,
+    sz: str = "6",
+    val: str = "single",
+):
+    tcPr = cell._tc.get_or_add_tcPr()
     borders = parse_xml(
         f"""
-        <w:tblBorders {nsdecls("w")}>
-            <w:top w:val="single" w:sz="{outer_sz}" w:space="0" w:color="{outer_color}"/>
-            <w:bottom w:val="single" w:sz="{outer_sz}" w:space="0" w:color="{outer_color}"/>
-            <w:left w:val="single" w:sz="{outer_sz}" w:space="0" w:color="{outer_color}"/>
-            <w:right w:val="single" w:sz="{outer_sz}" w:space="0" w:color="{outer_color}"/>
-            <w:insideH w:val="single" w:sz="4" w:space="0" w:color="{inner_color}"/>
-            <w:insideV w:val="single" w:sz="4" w:space="0" w:color="{inner_color}"/>
-        </w:tblBorders>
+        <w:tcBorders {nsdecls("w")}>
+            <w:top w:val="{val}" w:sz="{sz}" w:space="0" w:color="{top_color}"/>
+            <w:bottom w:val="{val}" w:sz="{sz}" w:space="0" w:color="{bottom_color}"/>
+            <w:left w:val="{val}" w:sz="{sz}" w:space="0" w:color="{left_color}"/>
+            <w:right w:val="{val}" w:sz="{sz}" w:space="0" w:color="{right_color}"/>
+        </w:tcBorders>
         """
     )
-    tblPr.append(borders)
+    tcPr.append(borders)
 
 
-def set_two_columns(section, cols: int = 2, space_pt: float = 18.0):
+def apply_ornamental_page_border(section):
+    """إطار مزدوج ذهبي وزخرفي حول الصفحة يشبه تصميم البوستر/الكتاب الفخم."""
     sectPr = section._sectPr
-    cols_el = sectPr.find(qn("w:cols"))
-    if cols_el is None:
-        cols_el = OxmlElement("w:cols")
-        sectPr.append(cols_el)
-    cols_el.set(qn("w:num"), str(cols))
-    cols_el.set(qn("w:space"), str(int(space_pt * 20)))
-    cols_el.set(qn("w:equalWidth"), "1")
+    existing = sectPr.find(qn("w:pgBorders"))
+    if existing is not None:
+        sectPr.remove(existing)
+
+    pgBorders = parse_xml(
+        f"""
+        <w:pgBorders {nsdecls("w")} w:offsetFrom="page">
+            <w:top w:val="double" w:sz="18" w:space="24" w:color="{GOLD_LINE_HEX}"/>
+            <w:bottom w:val="double" w:sz="18" w:space="24" w:color="{GOLD_LINE_HEX}"/>
+            <w:left w:val="triple" w:sz="12" w:space="24" w:color="{GOLD_LINE_HEX}"/>
+            <w:right w:val="triple" w:sz="12" w:space="24" w:color="{GOLD_LINE_HEX}"/>
+        </w:pgBorders>
+        """
+    )
+    sectPr.append(pgBorders)
 
 
 def add_page_number_fields(run):
@@ -132,251 +145,206 @@ def clean_text(raw: str) -> str:
     return text.strip()
 
 
-def adaptive_image_size(
-    img_path: Path,
-    max_w_in: float = 6.2,
-    max_h_in: float = 4.6,
-) -> tuple[float, float, str]:
-    """
-    يحسب أبعاد الصورة الحقيقية دون تشويه مع تكييفها حسب نوعها:
-    - wide_banner: عريضة جداً (أفقية طويلة)
-    - landscape: أفقية عادية
-    - portrait: طولية (مثل لقطات الشاشة)
-    - square: مربعة أو شبه مربعة
-    """
+def extract_badge_and_date(text: str, fallback_title: str) -> tuple[str, str, str]:
+    """يستخرج شارة العنوان (مثل: محفل، إعلان، خبر) والتاريخ إن وجد، والباقي للمتن."""
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    badge = "مقال"
+    date_line = ""
+    body_lines = list(lines)
+
+    if lines:
+        first = lines[0]
+        if len(first) <= 24:
+            badge = first
+            body_lines = lines[1:]
+        else:
+            badge = fallback_title[:18] if fallback_title else "مقال"
+
+    # البحث عن سطر تاريخ في نهاية النص
+    for i in range(len(body_lines) - 1, -1, -1):
+        cand = body_lines[i]
+        if re.search(r"\b20\d{2}[/-]\d{1,2}[/-]\d{1,2}\b|\b\d{1,2}[/-]\d{1,2}[/-]20\d{2}\b", cand) and len(cand) <= 45:
+            date_line = cand
+            body_lines.pop(i)
+            break
+
+    return badge, "\n".join(body_lines).strip(), date_line
+
+
+def add_ribbon_badge(doc: Document, badge_text: str):
+    """شارة ذهبية علوية مشابهة لشريط 'محفل' في التصميم."""
+    tbl = doc.add_table(rows=1, cols=3)
+    tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+
+    widths = [Inches(0.45), Inches(2.2), Inches(0.45)]
+    for i, w in enumerate(widths):
+        tbl.columns[i].width = w
+
+    left_cell = tbl.cell(0, 0)
+    mid_cell = tbl.cell(0, 1)
+    right_cell = tbl.cell(0, 2)
+
+    left_cell.width = widths[0]
+    mid_cell.width = widths[1]
+    right_cell.width = widths[2]
+
+    for c in (left_cell, mid_cell, right_cell):
+        c.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+        set_cell_margins(c, top=40, bottom=40, left=40, right=40)
+
+    set_cell_shading(left_cell, GOLD_DARK_HEX)
+    set_cell_shading(mid_cell, GOLD_BADGE_HEX)
+    set_cell_shading(right_cell, GOLD_DARK_HEX)
+
+    set_cell_borders(left_cell, GOLD_LINE_HEX, GOLD_LINE_HEX, GOLD_LINE_HEX, GOLD_DARK_HEX, sz="6")
+    set_cell_borders(mid_cell, GOLD_LINE_HEX, GOLD_LINE_HEX, GOLD_DARK_HEX, GOLD_DARK_HEX, sz="8")
+    set_cell_borders(right_cell, GOLD_LINE_HEX, GOLD_LINE_HEX, GOLD_DARK_HEX, GOLD_LINE_HEX, sz="6")
+
+    pl = left_cell.paragraphs[0]
+    set_rtl_paragraph(pl, WD_ALIGN_PARAGRAPH.CENTER)
+    set_run_font(pl.add_run("◀"), 9, bold=True, color=GOLD_PALE_HEX)
+
+    pm = mid_cell.paragraphs[0]
+    set_rtl_paragraph(pm, WD_ALIGN_PARAGRAPH.CENTER)
+    pm.paragraph_format.space_before = Pt(0)
+    pm.paragraph_format.space_after = Pt(0)
+    set_run_font(pm.add_run(badge_text), 13, bold=True, color=TEXT_RGB)
+
+    pr = right_cell.paragraphs[0]
+    set_rtl_paragraph(pr, WD_ALIGN_PARAGRAPH.CENTER)
+    set_run_font(pr.add_run("▶"), 9, bold=True, color=GOLD_PALE_HEX)
+
+    sp = doc.add_paragraph()
+    sp.paragraph_format.space_before = Pt(0)
+    sp.paragraph_format.space_after = Pt(6)
+
+
+def get_image_ratio(img_path: Path) -> float:
     with Image.open(img_path) as im:
-        w_px, h_px = im.size
-
-    if w_px <= 0 or h_px <= 0:
-        return round(max_w_in, 2), round(max_w_in * 0.66, 2), "landscape"
-
-    ratio = w_px / h_px
-
-    if ratio >= 1.65:
-        kind = "wide_banner"
-        width = max_w_in
-        height = width / ratio
-        if height > max_h_in * 0.7:
-            height = max_h_in * 0.7
-            width = height * ratio
-    elif ratio >= 1.15:
-        kind = "landscape"
-        width = max_w_in * 0.92
-        height = width / ratio
-        if height > max_h_in:
-            height = max_h_in
-            width = height * ratio
-    elif ratio <= 0.85:
-        kind = "portrait"
-        height = min(max_h_in, 4.3)
-        width = height * ratio
-        if width > max_w_in * 0.65:
-            width = max_w_in * 0.65
-            height = width / ratio
-    else:
-        kind = "square"
-        side = min(max_w_in * 0.72, max_h_in * 0.85)
-        width = side
-        height = side / ratio
-
-    return round(width, 2), round(height, 2), kind
+        w, h = im.size
+    if w <= 0 or h <= 0:
+        return 1.5
+    return w / h
 
 
-def add_cover_page(doc: Document, book_title: str, chapters_count: int):
-    tbl = doc.add_table(rows=1, cols=1)
-    tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
-    set_table_borders(tbl, GOLD_HEX, outer_sz="18", inner_color=GOLD_HEX)
-    cell = tbl.cell(0, 0)
-    cell.width = Inches(6.5)
-    cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-    set_cell_shading(cell, DARK_EMERALD_HEX)
-    set_cell_margins(cell, top=700, bottom=700, left=400, right=400)
-
-    p1 = cell.paragraphs[0]
-    set_rtl_paragraph(p1, WD_ALIGN_PARAGRAPH.CENTER)
-    p1.paragraph_format.space_after = Pt(14)
-    set_run_font(p1.add_run("✦  موسوعة وأرشيف منسق  ✦"), 12, bold=True, color=GOLD_RGB)
-
-    p2 = cell.add_paragraph()
-    set_rtl_paragraph(p2, WD_ALIGN_PARAGRAPH.CENTER)
-    p2.paragraph_format.space_before = Pt(10)
-    p2.paragraph_format.space_after = Pt(16)
-    set_run_font(p2.add_run(book_title), 24, bold=True, color=WHITE_RGB)
-
-    p3 = cell.add_paragraph()
-    set_rtl_paragraph(p3, WD_ALIGN_PARAGRAPH.CENTER)
-    p3.paragraph_format.space_before = Pt(8)
-    set_run_font(
-        p3.add_run(f"إجمالي الفصول المؤرشفة: {chapters_count}  •  تصميم متكيّف (Tahoma)"),
-        10.5,
-        bold=False,
-        color=RGBColor(0xF5, 0xE6, 0xB3),
-    )
-
-    doc.add_page_break()
-
-
-def add_chapter_banner(doc: Document, chapter_num: int, title: str):
-    tbl = doc.add_table(rows=1, cols=1)
-    tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
-    set_table_borders(tbl, GOLD_HEX, outer_sz="8", inner_color=GOLD_HEX)
-    cell = tbl.cell(0, 0)
-    set_cell_shading(cell, EMERALD_HEX)
-    set_cell_margins(cell, top=110, bottom=110, left=160, right=160)
-
-    p = cell.paragraphs[0]
-    set_rtl_paragraph(p, WD_ALIGN_PARAGRAPH.RIGHT)
-    p.paragraph_format.space_before = Pt(0)
-    p.paragraph_format.space_after = Pt(0)
-    p.paragraph_format.keep_with_next = True
-    set_run_font(p.add_run(f"الفصل {chapter_num} | "), 11.5, bold=True, color=GOLD_RGB)
-    set_run_font(p.add_run(title), 12, bold=True, color=WHITE_RGB)
-
-    sp = doc.add_paragraph()
-    sp.paragraph_format.space_before = Pt(0)
-    sp.paragraph_format.space_after = Pt(6)
-    sp.paragraph_format.keep_with_next = True
-
-
-def add_gold_callout(doc: Document, text: str):
-    tbl = doc.add_table(rows=1, cols=1)
-    tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
-    set_table_borders(tbl, GOLD_HEX, outer_sz="6", inner_color=GOLD_HEX)
-    cell = tbl.cell(0, 0)
-    set_cell_shading(cell, GOLD_SOFT_HEX)
-    set_cell_margins(cell, top=90, bottom=90, left=140, right=140)
-
-    p = cell.paragraphs[0]
-    set_rtl_paragraph(p, WD_ALIGN_PARAGRAPH.RIGHT)
-    p.paragraph_format.space_before = Pt(0)
-    p.paragraph_format.space_after = Pt(0)
-    set_run_font(p.add_run(text), 10, bold=True, color=DARK_EMERALD_RGB)
-
-    sp = doc.add_paragraph()
-    sp.paragraph_format.space_before = Pt(0)
-    sp.paragraph_format.space_after = Pt(6)
-
-
-def render_adaptive_images(doc: Document, images: list[Path]):
+def render_collage_rows(doc: Document, images: list[Path], max_row_width_in: float = 6.3):
     """
-    يعرض كل صورة حسب أبعادها الحقيقية ونوعها (عريضة، أفقية، طولية، مربعة)
-    بدلاً من فرض قالب ثابت واحد على كل الصور.
+    يرتب الصور في صفوف متوازنة بحسب أبعادها الحقيقية (أفقية، طولية، مربعة)
+    بحيث تشترك صور الصف الواحد في نفس الارتفاع وتبقى أبعادها متناسبة دون تشويه.
     """
-    valid_imgs = [p for p in images if p.exists()]
-    if not valid_imgs:
+    valid = [p for p in images if p.exists()]
+    if not valid:
         return
 
-    # نجمع الصور الطولية/المربعة المتتالية في صف ثنائي متوازن، بينما العريضة/الأفقية تأخذ عرضها المناسب مستقلة
-    idx = 0
-    while idx < len(valid_imgs):
-        img_path = valid_imgs[idx]
-        w_in, h_in, kind = adaptive_image_size(img_path, max_w_in=3.1, max_h_in=3.8)
+    # تقسيم الصور إلى مجموعات صفية متوازنة (2 صور في الصف الأول أو 3 صور حسب العدد)
+    groups: list[list[Path]] = []
+    i = 0
+    while i < len(valid):
+        rem = len(valid) - i
+        if rem == 1:
+            groups.append(valid[i : i + 1])
+            i += 1
+        elif rem == 2:
+            groups.append(valid[i : i + 2])
+            i += 2
+        elif rem == 4:
+            groups.append(valid[i : i + 2])
+            groups.append(valid[i + 2 : i + 4])
+            i += 4
+        else:
+            # 3 صور في الصف (أو أكثر فنأخذ 3 في الصف)
+            groups.append(valid[i : i + 3])
+            i += 3
 
-        # إذا كانت الصورة طولية أو مربعة وتليها صورة أخرى أيضاً طولية أو مربعة، نضعهما في صف متوازن من عمودين
-        if kind in ("portrait", "square") and idx + 1 < len(valid_imgs):
-            next_path = valid_imgs[idx + 1]
-            nw_in, nh_in, nkind = adaptive_image_size(next_path, max_w_in=3.1, max_h_in=3.8)
-            if nkind in ("portrait", "square"):
-                pair_tbl = doc.add_table(rows=1, cols=2)
-                pair_tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
-                set_table_borders(pair_tbl, GOLD_HEX, outer_sz="6", inner_color=BORDER_LIGHT_HEX)
+    for grp in groups:
+        ratios = [get_image_ratio(p) for p in grp]
+        sum_ratios = sum(ratios)
+        gap_in = 0.14 * (len(grp) - 1)
+        avail_w = max_row_width_in - gap_in
 
-                for col_i, (p_item, cw, ch) in enumerate(
-                    [(img_path, w_in, h_in), (next_path, nw_in, nh_in)]
-                ):
-                    cell = pair_tbl.cell(0, col_i)
-                    cell.width = Inches(3.25)
-                    cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-                    set_cell_shading(cell, MINT_TINT_HEX if col_i == 0 else "FFFFFF")
-                    set_cell_margins(cell, top=90, bottom=90, left=100, right=100)
+        # نحسب ارتفاع الصف المشترك بحيث يتناسب عرض جميع الصور مع عرض الصفحة
+        row_h = avail_w / max(sum_ratios, 0.5)
+        row_h = max(1.35, min(2.65, row_h))
 
-                    cap = cell.paragraphs[0]
-                    set_rtl_paragraph(cap, WD_ALIGN_PARAGRAPH.CENTER)
-                    cap.paragraph_format.space_after = Pt(4)
-                    set_run_font(cap.add_run(f"صورة ({idx + col_i + 1})"), 8.5, bold=True, color=EMERALD_RGB)
+        tbl = doc.add_table(rows=1, cols=len(grp))
+        tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
 
-                    ip = cell.add_paragraph()
-                    set_rtl_paragraph(ip, WD_ALIGN_PARAGRAPH.CENTER)
-                    ip.paragraph_format.space_before = Pt(0)
-                    ip.paragraph_format.space_after = Pt(0)
-                    ip.add_run().add_picture(str(p_item), width=Inches(cw), height=Inches(ch))
+        for col_i, (img_path, r) in enumerate(zip(grp, ratios)):
+            cell = tbl.cell(0, col_i)
+            img_w = max(0.8, min(max_row_width_in, row_h * r))
+            cell.width = Inches(img_w + 0.08)
+            cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+            set_cell_margins(cell, top=30, bottom=30, left=30, right=30)
+            set_cell_borders(
+                cell,
+                GOLD_LINE_HEX,
+                GOLD_LINE_HEX,
+                GOLD_LINE_HEX,
+                GOLD_LINE_HEX,
+                sz="6",
+            )
+            p = cell.paragraphs[0]
+            set_rtl_paragraph(p, WD_ALIGN_PARAGRAPH.CENTER)
+            p.paragraph_format.space_before = Pt(0)
+            p.paragraph_format.space_after = Pt(0)
+            p.add_run().add_picture(str(img_path), width=Inches(round(img_w, 2)), height=Inches(round(row_h, 2)))
 
-                sp = doc.add_paragraph()
-                sp.paragraph_format.space_after = Pt(6)
-                idx += 2
-                continue
-
-        # عرض الصورة منفردة بقياسها المتكيّف مع أبعادها الأصلية
-        fw, fh, _ = adaptive_image_size(img_path, max_w_in=3.2, max_h_in=4.0)
-        p = doc.add_paragraph()
-        set_rtl_paragraph(p, WD_ALIGN_PARAGRAPH.CENTER)
-        p.paragraph_format.space_before = Pt(5)
-        p.paragraph_format.space_after = Pt(7)
-        p.add_run().add_picture(str(img_path), width=Inches(fw), height=Inches(fh))
-        idx += 1
+        sp = doc.add_paragraph()
+        sp.paragraph_format.space_before = Pt(0)
+        sp.paragraph_format.space_after = Pt(6)
 
 
 def build_book_docx(book_title: str, chapters: list[dict[str, Any]], output_path: Path):
     doc = Document()
-
     section = doc.sections[0]
-    section.top_margin = Inches(0.8)
-    section.bottom_margin = Inches(0.8)
+    section.top_margin = Inches(0.75)
+    section.bottom_margin = Inches(0.85)
     section.left_margin = Inches(0.85)
     section.right_margin = Inches(0.85)
-    section.different_first_page_header_footer = True
 
-    header = section.header
-    hp = header.paragraphs[0]
-    set_rtl_paragraph(hp, WD_ALIGN_PARAGRAPH.RIGHT)
-    set_run_font(hp.add_run(f"{book_title}  ✦  "), 9, bold=True, color=EMERALD_RGB)
-    set_run_font(hp.add_run("نسخة منسقة (زمردي وذهبي)"), 9, italic=True, color=GOLD_RGB)
+    apply_ornamental_page_border(section)
 
+    # تذييل الصفحة مع رقم الصفحة الذهبي في المنتصف مثل التصميم
     footer = section.footer
     fp = footer.paragraphs[0]
     set_rtl_paragraph(fp, WD_ALIGN_PARAGRAPH.CENTER)
-    set_run_font(fp.add_run("صفحة "), 9, bold=False, color=MUTED_RGB)
+    set_run_font(fp.add_run("✦  "), 11, bold=True, color=GOLD_DARK_RGB)
     add_page_number_fields(fp.add_run())
-
-    add_cover_page(doc, book_title, len(chapters))
-    set_two_columns(section, cols=2, space_pt=18.0)
+    for r in fp.runs:
+        set_run_font(r, 12, bold=True, color=GOLD_BADGE_RGB)
+    set_run_font(fp.add_run("  ✦"), 11, bold=True, color=GOLD_DARK_RGB)
 
     for idx, ch in enumerate(chapters, start=1):
-        title = ch.get("title") or f"موضوع {idx}"
-        body = clean_text(ch.get("text", ""))
+        raw_title = ch.get("title") or f"موضوع {idx}"
+        cleaned_body = clean_text(ch.get("text", ""))
         images: list[Path] = ch.get("images", [])
 
-        add_chapter_banner(doc, idx, title)
+        badge, body_text, date_line = extract_badge_and_date(cleaned_body, raw_title)
 
-        paragraphs = [blk.strip() for blk in body.split("\n\n") if blk.strip()]
-        for p_idx, blk in enumerate(paragraphs):
-            lines = [ln.strip() for ln in blk.splitlines() if ln.strip()]
-            if len(lines) > 1 and all(ln.startswith(("-", "*", "•", "–")) for ln in lines):
-                for ln in lines:
-                    clean_ln = re.sub(r"^[-*•–]\s*", "", ln)
-                    bp = doc.add_paragraph()
-                    set_rtl_paragraph(bp, WD_ALIGN_PARAGRAPH.RIGHT)
-                    bp.paragraph_format.space_after = Pt(4)
-                    set_run_font(bp.add_run("◆ "), 9.5, bold=True, color=GOLD_RGB)
-                    set_run_font(bp.add_run(clean_ln), 10, bold=False, color=TEXT_RGB)
-            elif p_idx == 0 and 25 <= len(blk) <= 180 and len(paragraphs) > 1:
-                add_gold_callout(doc, blk)
-            else:
-                for ln in lines:
-                    p = doc.add_paragraph()
-                    set_rtl_paragraph(p, WD_ALIGN_PARAGRAPH.RIGHT)
-                    p.paragraph_format.space_after = Pt(5)
-                    p.paragraph_format.line_spacing = 1.2
-                    set_run_font(p.add_run(ln), 10.5, bold=False, color=TEXT_RGB)
+        add_ribbon_badge(doc, badge)
 
-        render_adaptive_images(doc, images)
+        # عرض النصوص بتنسيق مركزي متوازن وواضح
+        paragraphs = [blk.strip() for blk in body_text.split("\n\n") if blk.strip()]
+        for blk in paragraphs:
+            for ln in [s.strip() for s in blk.splitlines() if s.strip()]:
+                p = doc.add_paragraph()
+                set_rtl_paragraph(p, WD_ALIGN_PARAGRAPH.CENTER)
+                p.paragraph_format.space_before = Pt(1)
+                p.paragraph_format.space_after = Pt(4)
+                p.paragraph_format.line_spacing = 1.18
+                set_run_font(p.add_run(ln), 11.5, bold=True, color=TEXT_RGB)
+
+        if date_line:
+            dp = doc.add_paragraph()
+            set_rtl_paragraph(dp, WD_ALIGN_PARAGRAPH.CENTER)
+            dp.paragraph_format.space_before = Pt(4)
+            dp.paragraph_format.space_after = Pt(8)
+            set_run_font(dp.add_run(date_line), 9.5, bold=True, color=MUTED_RGB)
+
+        render_collage_rows(doc, images)
 
         if idx < len(chapters):
-            sep = doc.add_paragraph()
-            set_rtl_paragraph(sep, WD_ALIGN_PARAGRAPH.CENTER)
-            sep.paragraph_format.space_before = Pt(4)
-            sep.paragraph_format.space_after = Pt(8)
-            set_run_font(sep.add_run("— ✦ —"), 10, bold=True, color=GOLD_RGB)
+            doc.add_page_break()
 
     doc.save(str(output_path))
 
@@ -413,8 +381,8 @@ def parse_telegram_json_export(raw_bytes: bytes, base_dir: Path) -> tuple[str, l
         if not cleaned and not imgs:
             continue
 
-        first_line = cleaned.splitlines()[0] if cleaned else f"مادة مصورة #{m.get('id', len(chapters) + 1)}"
-        title = first_line[:55] + ("..." if len(first_line) > 55 else "")
+        first_line = cleaned.splitlines()[0] if cleaned else f"مادة #{m.get('id', len(chapters) + 1)}"
+        title = first_line[:50] + ("..." if len(first_line) > 50 else "")
         chapters.append({"title": title, "text": cleaned, "images": imgs})
 
     return book_title, chapters
@@ -422,8 +390,8 @@ def parse_telegram_json_export(raw_bytes: bytes, base_dir: Path) -> tuple[str, l
 
 async def start_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
     msg = (
-        "أهلاً بك في منسّق الكتب وملفات DOCX (تصميم زمردي وذهبي بعمودين وخط Tahoma).\n\n"
-        "• أرسل أو حوّل منشورات وصوراً من القناة ثم اكتب /build لإخراج الملف.\n"
+        "أهلاً بك في منسّق الكتب والملفات المزخرفة.\n\n"
+        "• حوّل منشورات وصوراً من القناة ثم اكتب /build لإخراج ملف DOCX بتصميم ذهبي وزخرفي.\n"
         "• أو أرسل ملف تصدير القناة بصيغة JSON لأرشفة المنشورات القديمة دفعة واحدة."
     )
     await update.message.reply_text(msg)
@@ -441,7 +409,7 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await tg_file.download_to_drive(custom_path=str(local_file))
 
         if local_file.suffix.lower() == ".json":
-            await update.message.reply_text("جاري تحليل ملف التصدير وإخراج الكتاب بالتنسيق الجديد...")
+            await update.message.reply_text("جاري تحليل ملف التصدير وإخراج الكتاب بالتصميم الذهبي...")
             book_title, chapters = parse_telegram_json_export(local_file.read_bytes(), tmp_path)
             if not chapters:
                 await update.message.reply_text("لم أجد منشورات أو صوراً صالحة داخل ملف JSON.")
@@ -473,9 +441,9 @@ async def handle_content(update: Update, context: ContextTypes.DEFAULT_TYPE):
         saved_images.append(img_path)
 
     if cleaned or saved_images:
-        title = (cleaned.splitlines()[0][:55] if cleaned else f"عنصر #{len(items) + 1}")
+        title = (cleaned.splitlines()[0][:50] if cleaned else f"عنصر #{len(items) + 1}")
         items.append({"title": title, "text": cleaned, "images": saved_images})
-        await message.reply_text(f"تمت إضافة المادة ({len(items)}). أرسل المزيد أو اكتب /build لإخراج الكتاب.")
+        await message.reply_text(f"تمت إضافة المادة ({len(items)}). أرسل المزيد أو اكتب /build لإخراج الملف.")
 
 
 async def build_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -484,7 +452,7 @@ async def build_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("لا توجد مواد مجمّعة بعد. حوّل منشورات أو صوراً أولاً ثم اكتب /build.")
         return
 
-    await update.message.reply_text("جاري بناء الملف بالتصميم المتكيّف الجديد...")
+    await update.message.reply_text("جاري بناء الملف بالتصميم الذهبي الفخم...")
     with tempfile.TemporaryDirectory() as tmpdir:
         out_docx = Path(tmpdir) / "nabaa_book.docx"
         build_book_docx("النبأ — كتاب مؤرشف", items, out_docx)
