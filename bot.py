@@ -132,28 +132,54 @@ def clean_text(raw: str) -> str:
     return text.strip()
 
 
-def compute_3_to_2_box(img_path: Path, box_width_in: float) -> tuple[float, float]:
-    """يضبط أبعاد الصورة لتتوازن حول نسبة 3:2 مع الحفاظ على التناسق دون تشويه."""
-    target_ratio = 3.0 / 2.0
+def adaptive_image_size(
+    img_path: Path,
+    max_w_in: float = 6.2,
+    max_h_in: float = 4.6,
+) -> tuple[float, float, str]:
+    """
+    يحسب أبعاد الصورة الحقيقية دون تشويه مع تكييفها حسب نوعها:
+    - wide_banner: عريضة جداً (أفقية طويلة)
+    - landscape: أفقية عادية
+    - portrait: طولية (مثل لقطات الشاشة)
+    - square: مربعة أو شبه مربعة
+    """
     with Image.open(img_path) as im:
         w_px, h_px = im.size
+
     if w_px <= 0 or h_px <= 0:
-        return round(box_width_in, 2), round(box_width_in / target_ratio, 2)
+        return round(max_w_in, 2), round(max_w_in * 0.66, 2), "landscape"
 
-    orig_ratio = w_px / h_px
-    # إذا كانت الصورة قريبة من 3:2 أو أفقية
-    if orig_ratio >= 1.15:
-        width = box_width_in
-        height = width / orig_ratio
-        min_h = box_width_in * 0.45
-        max_h = box_width_in * 0.85
-        height = max(min_h, min(max_h, height))
+    ratio = w_px / h_px
+
+    if ratio >= 1.65:
+        kind = "wide_banner"
+        width = max_w_in
+        height = width / ratio
+        if height > max_h_in * 0.7:
+            height = max_h_in * 0.7
+            width = height * ratio
+    elif ratio >= 1.15:
+        kind = "landscape"
+        width = max_w_in * 0.92
+        height = width / ratio
+        if height > max_h_in:
+            height = max_h_in
+            width = height * ratio
+    elif ratio <= 0.85:
+        kind = "portrait"
+        height = min(max_h_in, 4.3)
+        width = height * ratio
+        if width > max_w_in * 0.65:
+            width = max_w_in * 0.65
+            height = width / ratio
     else:
-        # إذا كانت الصورة طولية أو مربعة، نقلل العرض قليلاً ليظهر التوازن بشكل أنيق
-        width = round(box_width_in * 0.78, 2)
-        height = round(width / target_ratio, 2)
+        kind = "square"
+        side = min(max_w_in * 0.72, max_h_in * 0.85)
+        width = side
+        height = side / ratio
 
-    return round(width, 2), round(height, 2)
+    return round(width, 2), round(height, 2), kind
 
 
 def add_cover_page(doc: Document, book_title: str, chapters_count: int):
@@ -181,7 +207,7 @@ def add_cover_page(doc: Document, book_title: str, chapters_count: int):
     set_rtl_paragraph(p3, WD_ALIGN_PARAGRAPH.CENTER)
     p3.paragraph_format.space_before = Pt(8)
     set_run_font(
-        p3.add_run(f"إجمالي الفصول المؤرشفة: {chapters_count}  •  تنسيق عمودين (Tahoma)"),
+        p3.add_run(f"إجمالي الفصول المؤرشفة: {chapters_count}  •  تصميم متكيّف (Tahoma)"),
         10.5,
         bold=False,
         color=RGBColor(0xF5, 0xE6, 0xB3),
@@ -231,59 +257,63 @@ def add_gold_callout(doc: Document, text: str):
     sp.paragraph_format.space_after = Pt(6)
 
 
-def add_images_grid(doc: Document, images: list[Path]):
-    """يرتب الصور في شبكة منظمة (عمودين عند وجود صورتين أو أكثر) بنسب 3:2."""
+def render_adaptive_images(doc: Document, images: list[Path]):
+    """
+    يعرض كل صورة حسب أبعادها الحقيقية ونوعها (عريضة، أفقية، طولية، مربعة)
+    بدلاً من فرض قالب ثابت واحد على كل الصور.
+    """
     valid_imgs = [p for p in images if p.exists()]
     if not valid_imgs:
         return
 
-    if len(valid_imgs) == 1:
-        w_in, h_in = compute_3_to_2_box(valid_imgs[0], box_width_in=5.8)
+    # نجمع الصور الطولية/المربعة المتتالية في صف ثنائي متوازن، بينما العريضة/الأفقية تأخذ عرضها المناسب مستقلة
+    idx = 0
+    while idx < len(valid_imgs):
+        img_path = valid_imgs[idx]
+        w_in, h_in, kind = adaptive_image_size(img_path, max_w_in=3.1, max_h_in=3.8)
+
+        # إذا كانت الصورة طولية أو مربعة وتليها صورة أخرى أيضاً طولية أو مربعة، نضعهما في صف متوازن من عمودين
+        if kind in ("portrait", "square") and idx + 1 < len(valid_imgs):
+            next_path = valid_imgs[idx + 1]
+            nw_in, nh_in, nkind = adaptive_image_size(next_path, max_w_in=3.1, max_h_in=3.8)
+            if nkind in ("portrait", "square"):
+                pair_tbl = doc.add_table(rows=1, cols=2)
+                pair_tbl.alignment = WD_TABLE_ALIGNMENT.CENTER
+                set_table_borders(pair_tbl, GOLD_HEX, outer_sz="6", inner_color=BORDER_LIGHT_HEX)
+
+                for col_i, (p_item, cw, ch) in enumerate(
+                    [(img_path, w_in, h_in), (next_path, nw_in, nh_in)]
+                ):
+                    cell = pair_tbl.cell(0, col_i)
+                    cell.width = Inches(3.25)
+                    cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
+                    set_cell_shading(cell, MINT_TINT_HEX if col_i == 0 else "FFFFFF")
+                    set_cell_margins(cell, top=90, bottom=90, left=100, right=100)
+
+                    cap = cell.paragraphs[0]
+                    set_rtl_paragraph(cap, WD_ALIGN_PARAGRAPH.CENTER)
+                    cap.paragraph_format.space_after = Pt(4)
+                    set_run_font(cap.add_run(f"صورة ({idx + col_i + 1})"), 8.5, bold=True, color=EMERALD_RGB)
+
+                    ip = cell.add_paragraph()
+                    set_rtl_paragraph(ip, WD_ALIGN_PARAGRAPH.CENTER)
+                    ip.paragraph_format.space_before = Pt(0)
+                    ip.paragraph_format.space_after = Pt(0)
+                    ip.add_run().add_picture(str(p_item), width=Inches(cw), height=Inches(ch))
+
+                sp = doc.add_paragraph()
+                sp.paragraph_format.space_after = Pt(6)
+                idx += 2
+                continue
+
+        # عرض الصورة منفردة بقياسها المتكيّف مع أبعادها الأصلية
+        fw, fh, _ = adaptive_image_size(img_path, max_w_in=3.2, max_h_in=4.0)
         p = doc.add_paragraph()
         set_rtl_paragraph(p, WD_ALIGN_PARAGRAPH.CENTER)
-        p.paragraph_format.space_before = Pt(6)
-        p.paragraph_format.space_after = Pt(8)
-        p.add_run().add_picture(str(valid_imgs[0]), width=Inches(w_in), height=Inches(h_in))
-        return
-
-    # ترتيب عدة صور في صفوف ثنائية مرتبة مع ترقيم واضح
-    rows_count = (len(valid_imgs) + 1) // 2
-    grid = doc.add_table(rows=rows_count, cols=2)
-    grid.alignment = WD_TABLE_ALIGNMENT.CENTER
-    set_table_borders(grid, GOLD_HEX, outer_sz="6", inner_color=BORDER_LIGHT_HEX)
-
-    for idx, img_path in enumerate(valid_imgs):
-        r_idx = idx // 2
-        c_idx = idx % 2
-        cell = grid.cell(r_idx, c_idx)
-        cell.width = Inches(3.15)
-        cell.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-        set_cell_shading(cell, MINT_TINT_HEX if (r_idx + c_idx) % 2 == 0 else "FFFFFF")
-        set_cell_margins(cell, top=100, bottom=100, left=110, right=110)
-
-        p_cap = cell.paragraphs[0]
-        set_rtl_paragraph(p_cap, WD_ALIGN_PARAGRAPH.CENTER)
-        p_cap.paragraph_format.space_after = Pt(5)
-        set_run_font(p_cap.add_run(f"صورة ({idx + 1})"), 9, bold=True, color=EMERALD_RGB)
-
-        w_in, h_in = compute_3_to_2_box(img_path, box_width_in=2.75)
-        p_img = cell.add_paragraph()
-        set_rtl_paragraph(p_img, WD_ALIGN_PARAGRAPH.CENTER)
-        p_img.paragraph_format.space_before = Pt(0)
-        p_img.paragraph_format.space_after = Pt(0)
-        p_img.add_run().add_picture(str(img_path), width=Inches(w_in), height=Inches(h_in))
-
-    # إذا كان عدد الصور فردياً، نظلل الخلية الأخيرة الفارغة بلون متناسق
-    if len(valid_imgs) % 2 == 1:
-        empty_cell = grid.cell(rows_count - 1, 1)
-        empty_cell.width = Inches(3.15)
-        set_cell_shading(empty_cell, MINT_TINT_HEX)
-        ep = empty_cell.paragraphs[0]
-        set_rtl_paragraph(ep, WD_ALIGN_PARAGRAPH.CENTER)
-        set_run_font(ep.add_run("✦"), 11, bold=True, color=GOLD_RGB)
-
-    sp = doc.add_paragraph()
-    sp.paragraph_format.space_after = Pt(8)
+        p.paragraph_format.space_before = Pt(5)
+        p.paragraph_format.space_after = Pt(7)
+        p.add_run().add_picture(str(img_path), width=Inches(fw), height=Inches(fh))
+        idx += 1
 
 
 def build_book_docx(book_title: str, chapters: list[dict[str, Any]], output_path: Path):
@@ -296,7 +326,6 @@ def build_book_docx(book_title: str, chapters: list[dict[str, Any]], output_path
     section.right_margin = Inches(0.85)
     section.different_first_page_header_footer = True
 
-    # ترويسة وتذييل الصفحات
     header = section.header
     hp = header.paragraphs[0]
     set_rtl_paragraph(hp, WD_ALIGN_PARAGRAPH.RIGHT)
@@ -309,10 +338,7 @@ def build_book_docx(book_title: str, chapters: list[dict[str, Any]], output_path
     set_run_font(fp.add_run("صفحة "), 9, bold=False, color=MUTED_RGB)
     add_page_number_fields(fp.add_run())
 
-    # صفحة الغلاف بعمود واحد
     add_cover_page(doc, book_title, len(chapters))
-
-    # تفعيل نظام العمودين لمحتوى الفصول
     set_two_columns(section, cols=2, space_pt=18.0)
 
     for idx, ch in enumerate(chapters, start=1):
@@ -343,7 +369,7 @@ def build_book_docx(book_title: str, chapters: list[dict[str, Any]], output_path
                     p.paragraph_format.line_spacing = 1.2
                     set_run_font(p.add_run(ln), 10.5, bold=False, color=TEXT_RGB)
 
-        add_images_grid(doc, images)
+        render_adaptive_images(doc, images)
 
         if idx < len(chapters):
             sep = doc.add_paragraph()
@@ -458,7 +484,7 @@ async def build_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await update.message.reply_text("لا توجد مواد مجمّعة بعد. حوّل منشورات أو صوراً أولاً ثم اكتب /build.")
         return
 
-    await update.message.reply_text("جاري بناء الملف بالتصميم الزمردي والذهبي الجديد...")
+    await update.message.reply_text("جاري بناء الملف بالتصميم المتكيّف الجديد...")
     with tempfile.TemporaryDirectory() as tmpdir:
         out_docx = Path(tmpdir) / "nabaa_book.docx"
         build_book_docx("النبأ — كتاب مؤرشف", items, out_docx)
